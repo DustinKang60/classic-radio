@@ -77,13 +77,13 @@ var N = (function () {
 
   /*
     방송사가 주는 주소는 두 가지다.
-      ① 그대로 재생할 수 있는 재생목록(.m3u8) — CBS · EBS
+      ① 그대로 재생할 수 있는 주소 — CBS · EBS · 캐나다 전부
       ② "재생 주소를 알려주는 주소" — KBS · SBS · MBC
     ②는 한 번 받아 안쪽 주소를 꺼낸다. 안쪽 주소는 전부 시한부라
     (KBS CloudFront 서명 · SBS JWT · MBC 자체 토큰) 재생할 때마다 새로 받아야 한다.
   */
   function resolve(url) {
-    if (url.indexOf(".m3u8") !== -1) return Promise.resolve(url);
+    if (!/kbs\.co\.kr|sbs\.co\.kr|mbc-addr\./.test(url)) return Promise.resolve(url);
     return fetch(url, { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       return r.text();
@@ -111,6 +111,7 @@ var N = (function () {
     clearTimeout(watchdog); watchdog = 0;
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (audio) {
+      audio.onerror = audio.onended = null;   // 우리가 끊는 것은 고장이 아니다
       try { audio.pause(); } catch (e) {}
       try { audio.removeAttribute("src"); audio.load(); } catch (e) {}
     }
@@ -138,7 +139,9 @@ var N = (function () {
       if (onPlaying) onPlaying();
     }
 
-    if (canUseHls()) {
+    // 캐나다 방송 절반은 재생목록이 아니라 mp3·aac 가 그대로 흘러나오는 주소다.
+    // 그런 것을 hls.js 에 주면 재생목록이 아니라며 죽는다. audio 에 바로 물린다.
+    if (real.indexOf(".m3u8") !== -1 && canUseHls()) {
       hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
@@ -153,6 +156,7 @@ var N = (function () {
         if (d && d.fatal) onFail("방송 신호가 끊겼다");
       });
     } else {
+      audio.onerror = audio.onended = function () { onFail("방송 신호가 끊겼다"); };
       audio.src = real;
       audio.play().then(ok).catch(function () { onFail("재생이 막혔다 — 화면을 한 번 눌러주세요"); });
     }

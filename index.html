@@ -219,6 +219,8 @@
     align-items:flex-start; justify-content:space-between; gap:14px;
   }
   .col { display:flex; flex-direction:column; align-items:center; gap:7px; }
+  /* KOREA·CANADA 가 길어 가운데 노브가 밀린다. 양끝 폭을 같게 해 좌우를 맞춘다. */
+  .controls .col:first-child, .controls .col:last-child { width:98px; }
   .col .lab {
     display:flex; align-items:center; gap:7px; line-height:1;
     font-family:var(--dial); font-size:12px; letter-spacing:1px;
@@ -246,6 +248,7 @@
   }
   .knobVol { cursor:grab; touch-action:none; }
   /* 고른 쪽으로 눈금이 돌아간다. 손으로 돌리는 게 아니라 결과를 보여주는 것이라 부드럽게. */
+  .knobSw { cursor:pointer; }
   .knobSw .spin { transition:transform .18s ease-out; }
 
   /*
@@ -424,14 +427,14 @@
           <!-- 무엇을 듣나 -->
           <div class="col">
             <div class="lab"><span class="pick" id="kFM">FM</span><span class="pick" id="kAM">AM</span></div>
-            <div class="knob knobSw"><div class="spin" id="spinBand"><div class="ptr"></div></div></div>
+            <div class="knob knobSw" id="knobBand"><div class="spin" id="spinBand"><div class="ptr"></div></div></div>
             <div class="cap">BAND</div>
           </div>
 
-          <!-- 어떻게 받나 -->
+          <!-- 어느 나라 방송을 듣나 -->
           <div class="col">
-            <div class="lab"><span class="pick" id="kAIR">AIR</span><span class="pick" id="kNET">NET</span></div>
-            <div class="knob knobSw"><div class="spin" id="spinSrc"><div class="ptr"></div></div></div>
+            <div class="lab"><span class="pick" id="kKR">KOREA</span><span class="pick" id="kCA">CANADA</span></div>
+            <div class="knob knobSw" id="knobSrc"><div class="spin" id="spinSrc"><div class="ptr"></div></div></div>
             <div class="cap">SOURCE</div>
           </div>
         </div>
@@ -503,7 +506,8 @@ var SBS = "https://apis.sbs.co.kr/play-api/1.0/livestream/";
    소리는 중계를 안 거치고 방송사에서 바로 받는다. */
 var MBC = "https://mbc-addr.jonghoon-kang.workers.dev/?ch=";
 
-var NET_STATIONS = {
+/* 한국 — 서울 주파수 기준 */
+var KOREA = {
   // AM: 폰에 AM 수신기가 없어서 인터넷으로만 들을 수 있다. kHz.
   AM: [
     { freq: 711,  name: "KBS 1라디오", url: KBS + "21" },
@@ -527,6 +531,46 @@ var NET_STATIONS = {
   ]
 };
 
+/*
+  캐나다 — 밴쿠버 주파수 기준. 전부 방송사 쪽 직접 주소라 풀 필요가 없다.
+  2026-12-26 에 하나씩 재생해 파형이 들어오는 것을 확인한 것만 넣었다.
+
+  넣지 못한 것:
+    94.5 Virgin · 103.5 Move  Bell 이 403 으로 거절한다(캐나다에서 요청해도 같다)
+    650 Sportsnet · 1130 News 주소는 열리는데 소리가 없다
+*/
+var CANADA = {
+  AM: [
+    { freq: 600,  name: "Sher-E-Punjab", url: "https://ais-sa1.streamon.fm/7676_48k.aac" },
+    { freq: 730,  name: "CKNW · 뉴스",   url: "https://corus.leanstream.co/CKNWAM-MP3" },
+    { freq: 1320, name: "CHMB · 중국어", url: "https://stream.radiojar.com/nugqupcv8qzuv" }
+  ],
+  FM: [
+    { freq: 88.1,  name: "CBC Radio One",
+      url: "https://cbcradiolive.akamaized.net/hls/live/2041050/ES_R1PVC/master.m3u8" },
+    { freq: 90.1,  name: "CJSF (SFU)",    url: "https://www.cjsf.ca/streaming" },
+    { freq: 93.1,  name: "Red FM",        url: "https://ice24.securenetsystems.net/CKYE" },
+    { freq: 93.7,  name: "JR Country",
+      url: "https://stream.jpbgdigital.com/CJJR/HEAAC/48k/playlist.m3u8" },
+    { freq: 95.3,  name: "Z95.3",         url: "https://newcap.leanstream.co/CKZZFM" },
+    { freq: 96.1,  name: "Fairchild",
+      url: "https://5b2959fe11444.streamlock.net/radio/fm961.stream/playlist.m3u8" },
+    { freq: 96.9,  name: "Jack 96.9",
+      url: "https://rogers-hls.leanstream.co/rogers/van969.stream/playlist.m3u8" },
+    { freq: 99.3,  name: "CFOX · 록",     url: "https://corus.leanstream.co/CFOXFM" },
+    { freq: 101.1, name: "Rock 101",      url: "https://corus.leanstream.co/CFMIFM" },
+    { freq: 101.9, name: "CiTR (UBC)",    url: "https://live.citr.ca/live.mp3" },
+    { freq: 102.7, name: "The Peak",
+      url: "https://stream.jpbgdigital.com/CKPK/HEAAC/48k/playlist.m3u8" },
+    { freq: 104.3, name: "The Breeze",    url: "https://newcap.leanstream.co/CHLGFM" },
+    { freq: 105.7, name: "CBC Music",
+      url: "https://playerservices.streamtheworld.com/api/livestream-redirect/CBUFM_CBC.mp3" }
+  ]
+};
+
+/* SOURCE 노브가 고르는 나라 */
+var STATIONS = { KR: KOREA, CA: CANADA };
+
 /* ══════════════════════════════════════════════════════════════
    네이티브 다리 — PC 브라우저에서 열어봐도 죽지 않게 감싼다
    ══════════════════════════════════════════════════════════════ */
@@ -544,7 +588,8 @@ var BANDS = {
 
 var S = {
   band: "FM",        // 무엇을 듣나: FM | AM
-  src: "AIR",        // 어떻게 받나: AIR(전파) | NET(인터넷)
+  src: "NET",        // 아이폰은 전파를 못 받는다. 이 판에서는 늘 인터넷이다.
+  country: "KR",     // 어느 나라 방송을 듣나: KR | CA
   power: false,
   target: 93.1,      // 가려는 주파수
   actual: 0,         // 폰이 실제로 잡고 있는 주파수. 아직 모르면 0.
@@ -606,7 +651,7 @@ var el = {};
  "knobVol","spinVol","spinBand","spinSrc",
  "presets","tagFM","tagAM","notice","drum","knurl",
  "powerBtn","powerLamp","sleepBtn","sl15","sl30","sl60",
- "kFM","kAM","kAIR","kNET"].forEach(function (id) {
+ "kFM","kAM","kKR","kCA","knobBand","knobSrc"].forEach(function (id) {
   el[id] = document.getElementById(id);
 });
 
@@ -616,7 +661,7 @@ var el = {};
   if (!el[k]) el[k] = { style:{}, className:"", textContent:"", addEventListener:function(){} };
 });
 
-var DIM = "#8a7863", LIVE = "#2fbd52", DEAD = "#c0b6a4";
+var DIM = "#8a7863", LIVE = "#2fbd52";
 
 function bandOf() { return BANDS[S.band]; }
 
@@ -624,7 +669,7 @@ function bandOf() { return BANDS[S.band]; }
 function tol() { return S.band === "FM" ? 0.06 : 6; }
 
 /* 인터넷으로 받을 이 밴드의 방송 목록 */
-function netList() { return NET_STATIONS[S.band] || []; }
+function netList() { return STATIONS[S.country][S.band] || []; }
 
 function stationAt(freq) {
   var list = netList();
@@ -639,7 +684,8 @@ function nameFor(freq) {
   var st = stationAt(freq);
   if (st) return st.name;
   // 전파로 받는 FM 은 주파수만 알 수 있으니 이름표를 붙여준다.
-  if (S.band === "FM") return FM_NAMES[freq.toFixed(1)] || null;
+  // 이 이름표는 서울 것이라 인터넷 목록(특히 캐나다)에는 붙이면 안 된다.
+  if (S.src === "AIR" && S.band === "FM") return FM_NAMES[freq.toFixed(1)] || null;
   return null;
 }
 
@@ -691,14 +737,12 @@ function render() {
   // 고른 쪽 글씨에 불이 들어오고, 노브 눈금이 그쪽을 가리킨다.
   el.kFM.style.color = (S.power && S.band === "FM") ? LIVE : DIM;
   el.kAM.style.color = (S.power && S.band === "AM") ? LIVE : DIM;
-  // AM 은 폰에 수신기가 없어 전파로 받을 수 없다. 고를 수 없음을 흐리게 알린다.
-  el.kAIR.style.color = (S.band === "AM") ? DEAD
-                      : ((S.power && S.src === "AIR") ? LIVE : DIM);
-  el.kNET.style.color = (S.power && S.src === "NET") ? LIVE : DIM;
+  el.kKR.style.color = (S.power && S.country === "KR") ? LIVE : DIM;
+  el.kCA.style.color = (S.power && S.country === "CA") ? LIVE : DIM;
 
   el.spinVol.style.transform = "rotate(" + (-140 + S.vol * 280).toFixed(1) + "deg)";
   el.spinBand.style.transform = "rotate(" + (S.band === "FM" ? -35 : 35) + "deg)";
-  el.spinSrc.style.transform = "rotate(" + (S.src === "AIR" ? -35 : 35) + "deg)";
+  el.spinSrc.style.transform = "rotate(" + (S.country === "KR" ? -35 : 35) + "deg)";
 
   renderPresets();
 }
@@ -707,7 +751,7 @@ var presetCache = "";
 function renderPresets() {
   var b = bandOf();
   var list = presetList();
-  var key = S.band + S.src + "|" + list.join(",") + "|" + S.actual.toFixed(b.digits) + "|" + S.power;
+  var key = S.country + S.band + S.src + "|" + list.join(",") + "|" + S.actual.toFixed(b.digits) + "|" + S.power;
   if (key === presetCache) return;
   presetCache = key;
 
@@ -856,7 +900,9 @@ function setPower(on) {
 function setBand(b) {
   if (S.band === b) return;
   S.band = b;
+  S.actual = 0;        // 앞 밴드에서 듣던 자리가 숫자판에 남지 않게 한다
   presetCache = "";
+  el.presets.scrollLeft = 0;
 
   // AM 은 폰에 수신기가 없다. 전파로 고를 수 없으니 인터넷으로 넘긴다.
   if (b === "AM" && S.src === "AIR") {
@@ -879,32 +925,16 @@ function setBand(b) {
   render();
 }
 
-/* 어떻게 받나 */
-function setSrc(s) {
-  if (S.src === s) return;
-  if (s === "AIR" && S.band === "AM") {
-    note("폰에는 <b>AM 수신기가 없다</b>. AM 은 인터넷으로만 들을 수 있다.");
-    return;
-  }
-  S.src = s;
+/* 어느 나라 방송을 듣나. 다이얼이 물릴 자리·이름·프리셋이 한꺼번에 바뀐다. */
+function setCountry(c) {
+  if (S.country === c) return;
+  S.country = c;
+  S.actual = 0;        // 93.1 은 양쪽에 다 있다. 남겨두면 이미 듣고 있는 줄 안다.
   presetCache = "";
+  el.presets.scrollLeft = 0;
 
-  if (s === "AIR") {
-    // 인터넷 방송을 끊고 전파로 돌아온다.
-    N.streamStop();
-    N.meterMode("off");
-    S.target = S.actual > 0 ? S.actual : 93.1;
-    if (S.power) { setPower(true); return; }   // 수신기가 꺼져 있으면 안내가 뜬다
-  } else {
-    /*
-      전파를 반드시 끊는다. 이걸 안 하면 인터넷을 골라놓고도
-      수신기가 계속 소리를 내서, 인터넷이 나오는 줄 알게 된다.
-    */
-    N.fmStop();
-    var list = presetList();
-    S.target = list.length ? list[0] : S.target;
-    if (S.power) { goTo(S.target); return; }
-  }
+  S.target = netList()[0].freq;
+  if (S.power) { goTo(S.target); return; }
   render();
 }
 
@@ -1056,8 +1086,11 @@ function snapToNearest() {
 
 el.kFM.addEventListener("click", function () { setBand("FM"); });
 el.kAM.addEventListener("click", function () { setBand("AM"); });
-el.kAIR.addEventListener("click", function () { setSrc("AIR"); });
-el.kNET.addEventListener("click", function () { setSrc("NET"); });
+el.kKR.addEventListener("click", function () { setCountry("KR"); });
+el.kCA.addEventListener("click", function () { setCountry("CA"); });
+// 글씨 대신 노브를 눌러도 반대쪽으로 넘어간다.
+el.knobBand.addEventListener("click", function () { setBand(S.band === "FM" ? "AM" : "FM"); });
+el.knobSrc.addEventListener("click", function () { setCountry(S.country === "KR" ? "CA" : "KR"); });
 el.powerBtn.addEventListener("click", function () { setPower(!S.power); });
 
 /*

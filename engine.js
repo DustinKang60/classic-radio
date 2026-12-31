@@ -8,29 +8,29 @@
    ── 왜 Web Audio 를 거치나 ──
    아이폰은 audio.volume 을 무시한다. 옆면 버튼으로만 소리가 조절된다.
    그런데 Web Audio 안의 GainNode 는 듣는다. 그래서 소리를 한 번 거쳐 보낸다.
-       audio → MediaElementSource → GainNode → AnalyserNode → 출력
-   볼륨 노브가 GainNode 에, SIGNAL 바늘이 AnalyserNode 에 붙는다.
+       audio → MediaElementSource → GainNode → 출력
 
    ── 아이폰의 함정 ──
    사파리가 HLS 를 "자체 경로" 로 재생해 버리면, 소리는 나는데 Web Audio 에는
    빈 소리만 들어온다. 그러면 음량 조절도 안 먹고 바늘도 안 움직인다.
    이를 피하려면 hls.js(MSE) 로 우리가 직접 풀어 먹여야 한다.
-   그래서 아래 preferManagedMediaSource 로 hls.js 를 붙들고,
-   그래도 소리가 통로에 안 들어오면 스스로 알아채고 물러난다(watchdog).
+   그래서 아래 preferManagedMediaSource 로 hls.js 를 붙든다.
+
+   ★ 통로에 소리가 안 들어온다고 재생을 끊으면 안 된다. 전에 그런 감시 장치를
+     뒀다가, 잘 나오던 방송이 몇 초 만에 끊겼다. 아이폰은 손을 댄 직후가 아니면
+     새로 틀지 못하게 막으므로 한 번 끊으면 되살릴 수 없다.
+     이때 못 쓰는 것은 볼륨 노브뿐이고, 그건 옆면 버튼으로 된다.
    ══════════════════════════════════════════════════════════════ */
 
 var N = (function () {
 
-  var ctx = null, gain = null, analyser = null, wave = null;
+  var ctx = null, gain = null;
   var audio = null;        // 지금 소리를 내는 element
   var graphed = false;     // 이 element 가 Web Audio 통로에 물려 있나
-  var webAudioOk = false;  // 통로로 소리가 실제로 들어오나
   var hls = null;
   var vol = 0.55;
   var playing = false, buffering = false, lastError = "";
-  var lvl = 0;
   var turn = 0;
-  var watchdog = 0;
 
   function newAudio() {
     var a = new Audio();
@@ -47,13 +47,8 @@ var N = (function () {
       var AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
       gain = ctx.createGain();
-      analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      wave = new Uint8Array(analyser.fftSize);
-      gain.connect(analyser);
-      analyser.connect(ctx.destination);
+      gain.connect(ctx.destination);
       gain.gain.value = vol;
-      measure();
       return true;
     } catch (e) {
       ctx = null;
@@ -61,18 +56,17 @@ var N = (function () {
     }
   }
 
-  function measure() {
-    if (!analyser) return;
-    if (graphed) {
-      analyser.getByteTimeDomainData(wave);
-      var sum = 0;
-      for (var i = 0; i < wave.length; i++) { var v = (wave[i] - 128) / 128; sum += v * v; }
-      var rms = Math.sqrt(sum / wave.length);
-      if (rms > 0.0008) webAudioOk = true;
-      var db = 20 * Math.log10(Math.max(rms, 1e-5));
-      lvl = Math.max(0, Math.min(1, (db + 50) / 50));
-    }
-    requestAnimationFrame(measure);
+  /*
+    통로를 깨운다. 손을 댄 그 순간에 불러야 아이폰이 들어준다.
+    깨어난 뒤에 재생해야 하므로 기다리되, 오래 붙잡지는 않는다.
+  */
+  function wakeCtx() {
+    if (!ensureCtx()) return Promise.resolve();
+    if (ctx.state === "running") return Promise.resolve();
+    var woke;
+    try { woke = Promise.resolve(ctx.resume()).catch(function () {}); }
+    catch (e) { return Promise.resolve(); }
+    return Promise.race([woke, new Promise(function (r) { setTimeout(r, 800); })]);
   }
 
   /*
@@ -108,26 +102,25 @@ var N = (function () {
   }
 
   function teardown() {
-    clearTimeout(watchdog); watchdog = 0;
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     if (audio) {
       audio.onerror = audio.onended = null;   // 우리가 끊는 것은 고장이 아니다
       try { audio.pause(); } catch (e) {}
       try { audio.removeAttribute("src"); audio.load(); } catch (e) {}
     }
-    playing = false; buffering = false; lvl = 0;
+    playing = false; buffering = false;
   }
 
-  /* 실제 재생. graph 가 true 면 Web Audio 통로에 물려서 낸다. */
-  function start(real, useGraph, myTurn, onFail, onPlaying) {
+  /* 실제 재생. */
+  function start(real, myTurn, onFail) {
     audio = newAudio();
     graphed = false;
 
-    if (useGraph && ensureCtx()) {
+    // 통로가 깨어 있을 때만 물린다. 잠든 통로에 물리면 소리가 아예 안 난다.
+    if (ctx && ctx.state === "running") {
       try {
         ctx.createMediaElementSource(audio).connect(gain);
         graphed = true;
-        if (ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
       } catch (e) {
         graphed = false;   // 통로에 못 물리면 그냥 element 로 낸다
       }
@@ -136,7 +129,6 @@ var N = (function () {
     function ok() {
       if (myTurn !== turn) return;
       playing = true; buffering = false;
-      if (onPlaying) onPlaying();
     }
 
     // 캐나다 방송 절반은 재생목록이 아니라 mp3·aac 가 그대로 흘러나오는 주소다.
@@ -152,8 +144,20 @@ var N = (function () {
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
         audio.play().then(ok).catch(function () { onFail("재생이 막혔다 — 화면을 한 번 눌러주세요"); });
       });
+      // 잠깐 막힌 것으로 방송을 끄지 않는다. 몇 번은 이어 붙여 보고, 그래도 안 되면 알린다.
+      var retry = 0;
       hls.on(Hls.Events.ERROR, function (_, d) {
-        if (d && d.fatal) onFail("방송 신호가 끊겼다");
+        if (!d || !d.fatal || myTurn !== turn) return;
+        var listFail = /^manifest/.test(d.details || "");   // 방송 목록부터 못 받았으면 되살릴 것이 없다
+        if (!listFail && retry < 5) {
+          retry++;
+          if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); audio.play().catch(function () {}); return; }
+          if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            setTimeout(function () { if (myTurn === turn && hls) hls.startLoad(); }, 700 * retry);
+            return;
+          }
+        }
+        onFail("방송 신호가 끊겼다");
       });
     } else {
       audio.onerror = audio.onended = function () { onFail("방송 신호가 끊겼다"); };
@@ -194,35 +198,11 @@ var N = (function () {
         playing = false; buffering = false;
       }
 
+      var awake = wakeCtx();    // 손을 댄 이 순간에 깨워야 한다
       resolve(url).then(function (real) {
-        if (myTurn !== turn) return;
-        webAudioOk = false;
-
-        /*
-          통로에 소리가 들어오는지 지켜본다. 빈 소리뿐이면 사파리가 자체 경로로
-          재생한 것이고, 그대로 두면 아무 소리도 안 날 위험이 있다. 그때는
-          통로를 떼고 element 로 바로 낸다 — 음량·바늘은 포기하되 소리는 지킨다.
-
-          ★ 시점이 중요하다. 전에는 재생을 걸고 3초 뒤에 봤는데, 폰에서는
-            주소 받고 버퍼링하는 데 그보다 오래 걸린다. 그래서 아직 소리가
-            시작도 안 했는데 "안 들어온다" 고 단정하고 멀쩡한 통로를 떼어냈다.
-            이제는 재생이 실제로 시작된 뒤, 소리가 흐르고 있는지까지 확인하고 본다.
-        */
-        function watch() {
-          clearTimeout(watchdog);
-          watchdog = setTimeout(function () {
-            if (myTurn !== turn) return;
-            if (!graphed || webAudioOk) return;          // 통로가 잘 돌고 있다
-            if (!audio) return;
-            // 아직 소리가 안 나왔으면 판단하지 않고 더 기다린다
-            if (audio.paused || audio.currentTime < 1) { watch(); return; }
-            teardown();
-            turn = myTurn;                                // 같은 요청의 연장이다
-            start(real, false, myTurn, failed, null);
-          }, 5000);
-        }
-
-        start(real, true, myTurn, failed, watch);
+        return awake.then(function () {
+          if (myTurn === turn) start(real, myTurn, failed);
+        });
       }).catch(function () { failed("방송 주소를 받아오지 못했다"); });
     },
 

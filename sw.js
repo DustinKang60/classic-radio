@@ -4,7 +4,7 @@
 
   파일을 고쳤는데 옛것이 계속 보이면 아래 VER 숫자를 올린다. 그게 전부다.
 */
-var VER = "radio-v10";
+var VER = "radio-v11";
 var SHELL = [
   "./",
   "./index.html",
@@ -18,7 +18,10 @@ var SHELL = [
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
-    caches.open(VER).then(function (c) { return c.addAll(SHELL); })
+    caches.open(VER).then(function (c) { 
+      // 브라우저가 10분쯤 쥐고 있는 옛 파일 말고, 반드시 서버에서 새로 받는다
+      return c.addAll(SHELL.map(function (u) { return new Request(u, { cache: "reload" }); }));
+     })
           .then(function () { return self.skipWaiting(); })
   );
 });

@@ -563,7 +563,7 @@ var CANADA = {
     { freq: 102.7, name: "The Peak",
       url: "https://stream.jpbgdigital.com/CKPK/HEAAC/48k/playlist.m3u8" },
     { freq: 105.7, name: "CBC Music",
-      url: "https://playerservices.streamtheworld.com/api/livestream-redirect/CBUFM_CBC.mp3" }
+      url: "https://cbcradiolive.akamaized.net/hls/live/2041059/ES_R2PVC/master.m3u8" }
   ]
 };
 
@@ -827,6 +827,22 @@ function magnet(freq) {
    동작
    ══════════════════════════════════════════════════════════════ */
 
+/* 마지막에 들은 방송을 폰에 적어둔다. 앱을 다시 열고 켜면 그 방송이 나온다. */
+function remember() {
+  try {
+    localStorage.setItem("last", JSON.stringify({ c: S.country, b: S.band, f: S.target }));
+  } catch (e) {}
+}
+function recall() {
+  try {
+    var m = JSON.parse(localStorage.getItem("last"));
+    var list = STATIONS[m.c][m.b];
+    // 그새 목록에서 빠진 방송이면 없던 일로 한다
+    if (!list.some(function (s) { return s.freq === m.f; })) return;
+    S.country = m.c; S.band = m.b; S.target = m.f;
+  } catch (e) {}
+}
+
 function goTo(freq) {
   holdSync();
   S.target = freq;
@@ -844,6 +860,7 @@ function goTo(freq) {
     S.actual = freq;
     if (st && st.url) {
       N.streamPlay(st.url, st.name);
+      remember();
       N.meterMode("stream");
     } else {
       N.streamStop();
@@ -1340,6 +1357,12 @@ function boot() {
       presetCache = "";
       var l = presetList();
       if (l.length) S.target = l[0];
+      recall();
+      P.needle = S.target;
+      render();
+      // 기억해 둔 방송 단추가 가려져 있으면 보이는 데까지 밀어준다
+      var chip = el.presets.children[presetList().indexOf(S.target)];
+      if (chip) el.presets.scrollLeft = chip.offsetLeft - el.presets.children[0].offsetLeft;
     }
     // 이미 라디오가 켜져 있으면 그 상태를 그대로 물려받는다.
     // 여기서 대역 스캔을 돌리면 안 된다. 앱을 켰을 뿐인데 라디오가
